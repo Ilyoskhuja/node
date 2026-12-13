@@ -513,3 +513,26 @@ function buildArchiveSync(entries, comment) {
   provider.mkdirSync('/d', { recursive: true });
   assert.strictEqual((await provider.stat('/d')).isDirectory(), true);
 })().then(common.mustCall());
+
+// --- the root is a directory, even though no entry stands for it -----------
+(async () => {
+  for (const entries of [[], [await zlib.ZipEntry.create('a.txt', Buffer.from('x'))]]) {
+    const zip = new zlib.ZipBuffer(await buildArchive(entries));
+    const archiveVfs = vfs.create(new vfs.ZipProvider(zip));
+    const keys = [...zip.keys()];
+
+    assert.strictEqual(await archiveVfs.promises.mkdir('/', { recursive: true }), undefined);
+    assert.strictEqual(archiveVfs.mkdirSync('/', { recursive: true }), undefined);
+    await assert.rejects(archiveVfs.promises.mkdir('/'), { code: 'EEXIST' });
+    assert.throws(() => archiveVfs.mkdirSync('/'), { code: 'EEXIST' });
+
+    await assert.rejects(archiveVfs.promises.readFile('/'), { code: 'EISDIR' });
+    assert.throws(() => archiveVfs.readFileSync('/'), { code: 'EISDIR' });
+    await assert.rejects(archiveVfs.promises.writeFile('/', 'x'), { code: 'EISDIR' });
+    assert.throws(() => archiveVfs.writeFileSync('/', 'x'), { code: 'EISDIR' });
+    await assert.rejects(archiveVfs.promises.unlink('/'), { code: 'EISDIR' });
+    assert.throws(() => archiveVfs.unlinkSync('/'), { code: 'EISDIR' });
+
+    assert.deepStrictEqual([...zip.keys()], keys);
+  }
+})().then(common.mustCall());
